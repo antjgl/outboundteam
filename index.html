@@ -4098,7 +4098,7 @@
         </div>
         <div class="filter-right">
           <input type="text" id="fSearch" class="field" style="width:195px;" placeholder="Cari rute, COT, slot… (pisah koma)" oninput="renderSchedules()">
-          <button type="button" class="btn btn-ok btn-sm" onclick="schExportHDScreenshot(this)">Unduh HD</button>
+          <button type="button" class="btn btn-ok btn-sm" onclick="schExportHDScreenshot(this)">Salin</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="openPasteModal()">Paste Data</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="exportScheduleA4Pdf(this)">Unduh PDF A4</button>
         </div>
@@ -4156,7 +4156,7 @@
           </div>
           <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" onclick="monOpenRawDataModal()">Paste Raw Data</button>
-            <button type="button" class="btn btn-ok btn-sm" onclick="monCaptureDashboardHD(this)">Unduh HD</button>
+            <button type="button" class="btn btn-ok btn-sm" onclick="monCaptureDashboardHD(this)">Salin</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="exportMonitoringA4Pdf(this)">Unduh PDF A4</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="monOpenGuideModal()">Panduan</button>
           </div>
@@ -4376,7 +4376,7 @@
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <button type="button" id="prodRosterOpenBtn" class="btn btn-ghost btn-sm" onclick="openProdRosterModal()">Daftar Tim B</button>
               <button type="button" id="prodPasteOpenBtn" class="btn btn-primary btn-sm" onclick="openProdPasteModal()">Paste Data</button>
-              <button type="button" class="btn btn-ok btn-sm" onclick="downloadProductivityHD(this)">Unduh HD</button>
+              <button type="button" class="btn btn-ok btn-sm" onclick="downloadProductivityHD(this)">Salin</button>
               <button type="button" class="btn btn-ghost btn-sm" onclick="exportProductivityCsv(this)">Unduh CSV</button>
             </div>
           </div>
@@ -9007,12 +9007,37 @@
     });
   }
 
+  function copyCanvasToClipboardHD(canvas, label) {
+    return new Promise((resolve) => {
+      if (!canvas || typeof canvas.toBlob !== 'function') {
+        showPillToast('Gagal membuat gambar clipboard', 'warn');
+        return resolve(false);
+      }
+      canvas.toBlob(async (blob) => {
+        if (!blob) {
+          showPillToast('Gagal memproses gambar HD', 'warn');
+          return resolve(false);
+        }
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
+            await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+            showPillToast(`${label} HD disalin (${canvas.width}x${canvas.height}px)! Langsung Tempel di WA / SeaTalk.`, 'ok');
+            return resolve(true);
+          }
+        } catch (err) {}
+        showPillToast('Browser tidak mengizinkan salin gambar ke clipboard. Gunakan Chrome/Edge terbaru.', 'warn');
+        resolve(false);
+      }, 'image/png');
+    });
+  }
+  window.copyCanvasToClipboardHD = copyCanvasToClipboardHD;
+
   function schExportHDScreenshot(btn) {
     const target = document.getElementById('schTablesWrap');
-    if (!target || !target.children.length) return showPillToast('Tidak ada tabel jadwal untuk diunduh', 'info');
+    if (!target || !target.children.length) return showPillToast('Tidak ada tabel jadwal untuk disalin', 'info');
     if (typeof window.html2canvas !== 'function') return showPillToast('Library gambar HD sedang dimuat, coba sesaat lagi', 'info');
-    setBtnDownloading(btn, true, 'Mengunduh HD...');
-    showPillToast('Menyiapkan unduhan gambar Ultra HD...', 'loading');
+    setBtnDownloading(btn, true, 'Menyalin...');
+    showPillToast('Menyalin gambar HD Schedule Outbound...', 'loading');
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     captureFullElementUHD(target, {
       minWidth: 1280,
@@ -9023,11 +9048,8 @@
         wm.textContent = getAppFooterText(false);
         container.appendChild(wm);
       }
-    }).then(canvas => {
-      triggerCanvasBlobDownload(canvas, `Schedule-Outbound_UHD_${todayIsoStr()}.png`, () => {
-        showPillToast(`Unduh HD berhasil (${canvas.width}x${canvas.height}px)`, 'download');
-      });
-    }).catch(() => showPillToast('Gagal membuat gambar HD', 'warn'))
+    }).then(canvas => copyCanvasToClipboardHD(canvas, 'Schedule Outbound'))
+      .catch(() => showPillToast('Gagal menyalin gambar HD', 'warn'))
       .finally(() => setBtnDownloading(btn, false));
   }
 
@@ -10218,8 +10240,8 @@
   function monCaptureDashboardHD(btn) {
     if (!document.getElementById('monTableCard')) return;
     if (typeof window.html2canvas !== 'function') return showPillToast('Library gambar HD sedang dimuat, coba sesaat lagi', 'info');
-    setBtnDownloading(btn, true, 'Mengunduh HD...');
-    showPillToast('Menyiapkan unduhan gambar Landscape HD (KPI + Tabel)...', 'loading');
+    setBtnDownloading(btn, true, 'Menyalin...');
+    showPillToast('Menyalin gambar Landscape HD (KPI + Tabel)...', 'loading');
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const built = buildMonLandscapeExportNode(isDark);
     if (!built) {
@@ -10229,11 +10251,8 @@
     captureFullElementUHD(built.wrap, {
       minWidth: built.wrapWidth,
       backgroundColor: isDark ? '#0B0F17' : '#EEF2F8'
-    }).then(canvas => {
-      triggerCanvasBlobDownload(canvas, `Pending-Line-Haul_${monQuickFilter.toUpperCase()}_UHD_${todayIsoStr()}.png`, () => {
-        showPillToast(`Unduh HD berhasil (${canvas.width}x${canvas.height}px)`, 'download');
-      });
-    }).catch(() => showPillToast('Gagal membuat gambar HD', 'warn'))
+    }).then(canvas => copyCanvasToClipboardHD(canvas, 'Pending Line Haul'))
+      .catch(() => showPillToast('Gagal menyalin gambar HD', 'warn'))
       .finally(() => {
         if (built.wrap && built.wrap.parentNode) built.wrap.parentNode.removeChild(built.wrap);
         setBtnDownloading(btn, false);
@@ -11181,7 +11200,7 @@
               <div style="font-size:13px; font-weight:600; color:#1D1D1F;">Muhammad Imam Mustaqim</div>
               <div style="margin-top:2px;">SOC Team Lead &bull; Medan DC</div>
               <div style="margin-top:6px; line-height:1.55;">
-                <a href="https://seatalkweb.com/" target="_blank" rel="noopener" style="color:#007AFF; text-decoration:none; font-weight:500;">Seatalk</a>
+                <a href="https://link.seatalk.io/profile/open?seatalk_id=1366058569" target="_blank" rel="noopener" style="color:#007AFF; text-decoration:none; font-weight:500;">Seatalk</a>
                 <span style="margin:0 6px; color:#D1D1D6;">&bull;</span>
                 <a href="https://www.google.com/maps/search/?api=1&amp;query=Jl.+Medan+-+Tanjung+Morawa+KM+13%2C5.+Desa+Bangun+Sari%2C+Kec.+Tanjung+Morawa%2C+Kab.+Deli+Serdang%2C+Sumatera+Utara" target="_blank" rel="noopener" style="color:#007AFF; text-decoration:none; font-weight:500;">Jl. Medan - Tanjung Morawa KM 13,5, Desa Bangun Sari, Kec. Tanjung Morawa, Kab. Deli Serdang, Sumatera Utara</a>
               </div>
@@ -11210,7 +11229,12 @@
         `Total Muatan   : ${r.qtyTo} TO (${r.qtyParcel} Pcs)`,
         '',
         'Rincian TO:',
-        toLines
+        toLines,
+        '',
+        'Muhammad Imam Mustaqim',
+        'SOC Team Lead • Medan DC',
+        'Seatalk: https://link.seatalk.io/profile/open?seatalk_id=1366058569',
+        'Jl. Medan - Tanjung Morawa KM 13,5, Desa Bangun Sari, Kec. Tanjung Morawa, Kab. Deli Serdang, Sumatera Utara'
       ].join('\n');
       const htmlBody = buildReportEmailHtml(r, st.slot, st.seal);
       return { hubName: r.hubName, to: r.emails, cc: r.ccEmails, subject, body, htmlBody };
@@ -17999,25 +18023,22 @@ ${top3}`, action: null };
       }
       var dCheck = buildFilteredData_();
       if (!dCheck.rows.length) {
-        if (typeof showPillToast === 'function') showPillToast('Belum ada data untuk diunduh', 'info');
+        if (typeof showPillToast === 'function') showPillToast('Belum ada data untuk disalin', 'info');
         return;
       }
-      if (typeof setBtnDownloading === 'function') setBtnDownloading(btn, true, 'Mengunduh HD...');
-      if (typeof showPillToast === 'function') showPillToast('Menyiapkan unduhan gambar Ultra HD...', 'loading');
+      if (typeof setBtnDownloading === 'function') setBtnDownloading(btn, true, 'Menyalin...');
+      if (typeof showPillToast === 'function') showPillToast('Menyalin gambar HD Productivity...', 'loading');
       try {
         var res = await renderProductivityHdCanvas_();
         if (!res) return;
-        var fn = 'Productivity-' + (res.tab === 'bagging' ? 'Bagging' : 'Outbound') + '_UHD_' + (typeof todayIsoStr === 'function' ? todayIsoStr() : 'export') + '.png';
-        if (typeof triggerCanvasBlobDownload === 'function') {
-          triggerCanvasBlobDownload(res.canvas, fn, function() {
-            if (typeof showPillToast === 'function') showPillToast('Unduh HD berhasil (' + res.canvas.width + 'x' + res.canvas.height + 'px)', 'download');
-          });
-        } else {
-          downloadCanvasPng_(res.canvas, fn);
-          if (typeof showPillToast === 'function') showPillToast('Unduh HD berhasil (' + res.canvas.width + 'x' + res.canvas.height + 'px)', 'download');
+        var label = 'Productivity ' + (res.tab === 'bagging' ? 'Bagging' : 'Outbound');
+        if (typeof window.copyCanvasToClipboardHD === 'function') {
+          await window.copyCanvasToClipboardHD(res.canvas, label);
+        } else if (typeof showPillToast === 'function') {
+          showPillToast('Fitur salin gambar belum siap, muat ulang halaman.', 'warn');
         }
       } catch (err) {
-        if (typeof showPillToast === 'function') showPillToast('Gagal membuat gambar HD', 'warn');
+        if (typeof showPillToast === 'function') showPillToast('Gagal menyalin gambar HD', 'warn');
       } finally {
         if (typeof setBtnDownloading === 'function') setBtnDownloading(btn, false);
       }
