@@ -15377,7 +15377,7 @@ ${top3}`, action: null };
     try {
       localStorage.setItem(CLOUD_CFG_KEYS.url, fbUrl);
       localStorage.removeItem(CLOUD_CFG_KEYS.secret);
-      localStorage.setItem(CLOUD_CFG_KEYS.gemini, gemKey);
+      if (gemKey) localStorage.setItem(CLOUD_CFG_KEYS.gemini, gemKey);
     } catch (e) {}
 
     updateCloudConnBadge('Menyinkronkan...', false);
@@ -15386,14 +15386,15 @@ ${top3}`, action: null };
     let cfgErrStatus = '';
     if (gemKey || fbUrl) {
       try {
+        const cfgPayload = {
+          firebaseUrl: fbUrl,
+          updatedAt: new Date().toISOString()
+        };
+        if (gemKey) cfgPayload.geminiApiKey = gemKey;
         const res = await fetch(buildFirebaseEndpoint('outbound_team_b_config'), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            geminiApiKey: gemKey,
-            firebaseUrl: fbUrl,
-            updatedAt: new Date().toISOString()
-          })
+          body: JSON.stringify(cfgPayload)
         });
         cfgOk = res.ok;
         if (!res.ok) cfgErrStatus = String(res.status);
@@ -16099,17 +16100,20 @@ ${top3}`, action: null };
               bodyData = sanitizeForFirebase(cleanData);
             } else {
               const patchObj = { updatedAt: syncTs };
-              const nextSliceTs = { ...(window._localSliceTs || {}) };
+              const sentSliceTs = {};
               slicesToSend.forEach(s => {
                 if (s in cleanData) {
                   patchObj[s] = cleanData[s];
-                  nextSliceTs[s] = syncTs;
+                  patchObj['sliceTs/' + s] = syncTs;
+                  sentSliceTs[s] = syncTs;
                 }
                 if (s === 'members') patchObj.memberCount = cleanData.memberCount;
               });
-              patchObj.sliceTs = nextSliceTs;
               bodyData = sanitizeForFirebase(patchObj);
+              bodyData._sentSliceTs = sentSliceTs;
             }
+            const sentSliceTsForCache = (bodyData && bodyData._sentSliceTs) ? bodyData._sentSliceTs : null;
+            if (bodyData && '_sentSliceTs' in bodyData) delete bodyData._sentSliceTs;
             const res = await fetch(ep, {
               method: useFullPut ? 'PUT' : 'PATCH',
               headers: { 'Content-Type': 'application/json' },
@@ -16117,8 +16121,9 @@ ${top3}`, action: null };
             });
             if (res.ok) {
               fbOk = true;
-              if (bodyData && bodyData.sliceTs && typeof bodyData.sliceTs === 'object') {
-                window._localSliceTs = Object.assign({}, window._localSliceTs || {}, bodyData.sliceTs);
+              const mergedTs = sentSliceTsForCache || (bodyData && bodyData.sliceTs && typeof bodyData.sliceTs === 'object' ? bodyData.sliceTs : null);
+              if (mergedTs) {
+                window._localSliceTs = Object.assign({}, window._localSliceTs || {}, mergedTs);
                 try { localStorage.setItem('otb_slice_ts_v1', JSON.stringify(window._localSliceTs)); } catch (e) {}
               }
             } else {
@@ -16220,6 +16225,34 @@ ${top3}`, action: null };
       if (dbParam && dbParam.startsWith('https://')) {
         const norm = normalizeFirebaseUrl(dbParam);
         if (norm) localStorage.setItem(CLOUD_CFG_KEYS.url, norm);
+      }
+    } catch (e) {}
+
+    // Always sync lightweight cloud config (Gemini API Key, ~150 bytes) BEFORE any early return on state!
+    try {
+      const _localGemNow = (localStorage.getItem(CLOUD_CFG_KEYS.gemini) || '').trim();
+      const _cfgCooldownOk = !window._lastCfgSyncMs || (Date.now() - window._lastCfgSyncMs > 180000);
+      if (forceFull || !_localGemNow || _cfgCooldownOk) {
+        const _cfgEp = buildFirebaseEndpoint('outbound_team_b_config');
+        if (_cfgEp) {
+          const _cRes = await fetch(_cfgEp);
+          if (_cRes.ok) {
+            window._lastCfgSyncMs = Date.now();
+            const _c = await _cRes.json();
+            if (_c && _c.geminiApiKey) {
+              const _remoteKey = String(_c.geminiApiKey).trim();
+              if (_remoteKey && _remoteKey !== _localGemNow) {
+                localStorage.setItem(CLOUD_CFG_KEYS.gemini, _remoteKey);
+                const _gemEl = document.getElementById('cfgGeminiKey');
+                if (_gemEl && !window._showEditGeminiKey) _gemEl.value = _remoteKey;
+                const _admTab = document.getElementById('tab-admin');
+                if (_admTab && _admTab.classList.contains('active') && typeof renderAdminTab === 'function') {
+                  renderAdminTab();
+                }
+              }
+            }
+          }
+        }
       }
     } catch (e) {}
 
@@ -16359,30 +16392,12 @@ ${top3}`, action: null };
       cloudSyncConnected = false;
     }
 
-    const cfgEp = buildFirebaseEndpoint('outbound_team_b_config');
-    if (cfgEp) {
-      try {
-        const res = await fetch(cfgEp);
-        if (res.ok) {
-          const c = await res.json();
-          if (c && c.geminiApiKey) {
-            const remoteKey = String(c.geminiApiKey).trim();
-            if (remoteKey) {
-              localStorage.setItem(CLOUD_CFG_KEYS.gemini, remoteKey);
-              const gemEl = document.getElementById('cfgGeminiKey');
-              if (gemEl && !gemEl.value) gemEl.value = remoteKey;
-            }
-          }
-        }
-      } catch (e) {}
-    }
-
-    initialCloudSyncDone = true;
-    updateCloudConnBadge();
-    updateLoginEmptyStateBanner();
-    if (typeof renderRecentOpsChips === 'function') renderRecentOpsChips();
-    if (typeof checkLoginBiometricVisibility === 'function') checkLoginBiometricVisibility();
     } finally {
+      initialCloudSyncDone = true;
+      updateCloudConnBadge();
+      updateLoginEmptyStateBanner();
+      if (typeof renderRecentOpsChips === 'function') renderRecentOpsChips();
+      if (typeof checkLoginBiometricVisibility === 'function') checkLoginBiometricVisibility();
       _cloudLoadInFlight = false;
     }
   }
