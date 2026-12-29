@@ -12225,7 +12225,21 @@
     if (!targetM) return;
     requestPinConfirm('Hapus Anggota Tim', `Masukkan PIN Anda untuk menghapus ${targetM.nama} (${targetM.id}).`, () => {
       const removed = members.splice(idx, 1)[0];
-      if (removed) addAuditLog('Anggota', `Menghapus anggota ${removed.nama} (${removed.id})`);
+      if (removed) {
+        addAuditLog('Anggota', `Menghapus anggota ${removed.nama} (${removed.id})`);
+        // Hapus otomatis foto profil yatim di cloud & cache agar hemat storage Firebase
+        try {
+          const fk = encodeFbKey(String(removed.id || '').toLowerCase());
+          if (fk) {
+            if (typeof _mediaFotoCache === 'object' && _mediaFotoCache) delete _mediaFotoCache[fk];
+            if (typeof _uploadedMediaHashes === 'object' && _uploadedMediaHashes) delete _uploadedMediaHashes['f:' + fk];
+            const fDelEp = buildFirebaseEndpoint('outbound_team_b_media/fotos/' + fk);
+            if (fDelEp) fetch(fDelEp, { method: 'DELETE' }).catch(() => {});
+          }
+        } catch (e) {}
+        // Cabut otomatis sesi perangkat milik anggota yang dihapus
+        if (typeof window.revokeSessionsByOpsId === 'function') window.revokeSessionsByOpsId(removed.id);
+      }
       syncSidebarUserAvatar();
       renderAnggota(); if (typeof renderTable === "function") renderTable();
       renderRekap();
@@ -16036,7 +16050,7 @@ ${top3}`, action: null };
     if (typeof renderLiveBroadcastBanner === 'function') renderLiveBroadcastBanner();
     saveLocalState();
     if (_needsFotoFetch && (!_fotosLoadedFromCloud || _forceFotoRefresh)) fetchCloudFotosOnce_(_forceFotoRefresh);
-    if (sourceLabel === 'firebase' && _foundLegacyInlineMedia && typeof currentRole !== 'undefined' && currentRole && currentRole !== 'Guest') {
+    if (sourceLabel === 'firebase' && _foundLegacyInlineMedia && (typeof canPerformAction === 'function' ? canPerformAction() : (typeof currentRole !== 'undefined' && currentRole && currentRole !== 'TAMU'))) {
       scheduleCloudSync(['members', 'absensiRecords']);
     }
     return true;
@@ -16073,14 +16087,27 @@ ${top3}`, action: null };
           }
           if (fbMediaOk) {
             let bodyData;
+            if (typeof window._localSliceTs !== 'object' || !window._localSliceTs) {
+              try { window._localSliceTs = JSON.parse(localStorage.getItem('otb_slice_ts_v1') || '{}') || {}; } catch (e) { window._localSliceTs = {}; }
+            }
             if (useFullPut) {
+              const fullSliceTs = {};
+              Object.keys(cleanData).forEach(k => {
+                if (k !== 'updatedAt' && k !== 'sliceTs') fullSliceTs[k] = syncTs;
+              });
+              cleanData.sliceTs = fullSliceTs;
               bodyData = sanitizeForFirebase(cleanData);
             } else {
               const patchObj = { updatedAt: syncTs };
+              const nextSliceTs = { ...(window._localSliceTs || {}) };
               slicesToSend.forEach(s => {
-                if (s in cleanData) patchObj[s] = cleanData[s];
+                if (s in cleanData) {
+                  patchObj[s] = cleanData[s];
+                  nextSliceTs[s] = syncTs;
+                }
                 if (s === 'members') patchObj.memberCount = cleanData.memberCount;
               });
+              patchObj.sliceTs = nextSliceTs;
               bodyData = sanitizeForFirebase(patchObj);
             }
             const res = await fetch(ep, {
@@ -16090,6 +16117,10 @@ ${top3}`, action: null };
             });
             if (res.ok) {
               fbOk = true;
+              if (bodyData && bodyData.sliceTs && typeof bodyData.sliceTs === 'object') {
+                window._localSliceTs = Object.assign({}, window._localSliceTs || {}, bodyData.sliceTs);
+                try { localStorage.setItem('otb_slice_ts_v1', JSON.stringify(window._localSliceTs)); } catch (e) {}
+              }
             } else {
               fbErr = String(res.status || 'Error');
               try {
@@ -16196,24 +16227,82 @@ ${top3}`, action: null };
     const ep = buildFirebaseEndpoint('outbound_team_b_state');
     if (ep) {
       try {
-        // Hemat kuota Firebase: cek updatedAt (~30 byte) dulu sebelum mengunduh state utama
+        // Hemat kuota ekstrem Firebase: cek sliceTs (~300 byte) agar hanya slice yang berubah yang diunduh
         let needFullGet = true;
         if (!forceFull && lastCloudUpdatedAt) {
-          const tsEp = buildFirebaseEndpoint('outbound_team_b_state/updatedAt');
-          if (tsEp) {
-            const tsRes = await fetch(tsEp);
-            if (!tsRes.ok) {
-              needFullGet = false;
-            } else {
-              fbReachable = true;
-              cloudSyncConnected = true;
-              _activeCloudProvider = 'firebase';
-              const remoteTsRaw = await tsRes.json();
-              if (_cloudSyncTimer || _cloudSyncInFlight || _hasPendingCloudSync || _localStateVersion !== loadStartVersion) return;
-              const remoteTsCheck = String(remoteTsRaw || '');
-              if (remoteTsCheck && (remoteTsCheck === lastCloudUpdatedAt || remoteTsCheck < lastCloudUpdatedAt)) {
-                updateCloudConnBadge('Firebase Live', true);
-                return;
+          if (typeof window._localSliceTs !== 'object' || !window._localSliceTs) {
+            try { window._localSliceTs = JSON.parse(localStorage.getItem('otb_slice_ts_v1') || '{}') || {}; } catch (e) { window._localSliceTs = {}; }
+          }
+          const sliceTsEp = buildFirebaseEndpoint('outbound_team_b_state/sliceTs');
+          let handledBySliceTs = false;
+          if (sliceTsEp) {
+            try {
+              const sRes = await fetch(sliceTsEp);
+              if (sRes.ok) {
+                fbReachable = true;
+                cloudSyncConnected = true;
+                _activeCloudProvider = 'firebase';
+                const remoteSliceTs = await sRes.json();
+                if (_cloudSyncTimer || _cloudSyncInFlight || _hasPendingCloudSync || _localStateVersion !== loadStartVersion) return;
+                if (remoteSliceTs && typeof remoteSliceTs === 'object' && Object.keys(remoteSliceTs).length > 0) {
+                  handledBySliceTs = true;
+                  const localMap = window._localSliceTs || {};
+                  const changedSlices = Object.keys(remoteSliceTs).filter(k => {
+                    const rt = String(remoteSliceTs[k] || '');
+                    const lt = String(localMap[k] || '');
+                    return rt && (!lt || rt > lt);
+                  });
+                  if (changedSlices.length === 0) {
+                    updateCloudConnBadge('Firebase Live', true);
+                    return;
+                  }
+                  if (changedSlices.length <= 4) {
+                    const partialObj = { updatedAt: lastCloudUpdatedAt };
+                    let maxTs = lastCloudUpdatedAt;
+                    let allSliceOk = true;
+                    await Promise.all(changedSlices.map(async (sl) => {
+                      const slEp = buildFirebaseEndpoint('outbound_team_b_state/' + sl);
+                      if (!slEp) { allSliceOk = false; return; }
+                      try {
+                        const r = await fetch(slEp);
+                        if (!r.ok) { allSliceOk = false; return; }
+                        const val = await r.json();
+                        if (val !== null && val !== undefined) partialObj[sl] = val;
+                        const slTs = String(remoteSliceTs[sl] || '');
+                        if (slTs > maxTs) maxTs = slTs;
+                      } catch (e) { allSliceOk = false; }
+                    }));
+                    if (allSliceOk) {
+                      if (_cloudSyncTimer || _cloudSyncInFlight || _hasPendingCloudSync || _localStateVersion !== loadStartVersion) return;
+                      partialObj.updatedAt = maxTs;
+                      window._localSliceTs = Object.assign({}, localMap, remoteSliceTs);
+                      try { localStorage.setItem('otb_slice_ts_v1', JSON.stringify(window._localSliceTs)); } catch (e) {}
+                      updateCloudConnBadge('Firebase Live', true);
+                      applyRemoteCloudState_(partialObj, 'firebase');
+                      return;
+                    }
+                  }
+                }
+              }
+            } catch (e) {}
+          }
+          if (!handledBySliceTs) {
+            const tsEp = buildFirebaseEndpoint('outbound_team_b_state/updatedAt');
+            if (tsEp) {
+              const tsRes = await fetch(tsEp);
+              if (!tsRes.ok) {
+                needFullGet = false;
+              } else {
+                fbReachable = true;
+                cloudSyncConnected = true;
+                _activeCloudProvider = 'firebase';
+                const remoteTsRaw = await tsRes.json();
+                if (_cloudSyncTimer || _cloudSyncInFlight || _hasPendingCloudSync || _localStateVersion !== loadStartVersion) return;
+                const remoteTsCheck = String(remoteTsRaw || '');
+                if (remoteTsCheck && (remoteTsCheck === lastCloudUpdatedAt || remoteTsCheck < lastCloudUpdatedAt)) {
+                  updateCloudConnBadge('Firebase Live', true);
+                  return;
+                }
               }
             }
           }
@@ -16227,6 +16316,10 @@ ${top3}`, action: null };
             updateCloudConnBadge('Firebase Live', true);
             const d = await res.json();
             if (_cloudSyncTimer || _cloudSyncInFlight || _hasPendingCloudSync || _localStateVersion !== loadStartVersion) return;
+            if (d && d.sliceTs && typeof d.sliceTs === 'object') {
+              window._localSliceTs = Object.assign({}, d.sliceTs);
+              try { localStorage.setItem('otb_slice_ts_v1', JSON.stringify(window._localSliceTs)); } catch (e) {}
+            }
             applyRemoteCloudState_(d, 'firebase');
             return;
           }
@@ -16943,7 +17036,7 @@ ${top3}`, action: null };
     if (typeof document === 'undefined' || document.hidden || _cloudSyncTimer || _cloudSyncInFlight || _cloudLoadInFlight) return;
     if (_hasPendingCloudSync) syncCloudState();
     else loadCloudState(false);
-  }, 30000);
+  }, 90000);
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('online', () => { if (_hasPendingCloudSync && !_cloudSyncInFlight) syncCloudState(); else loadCloudState(false); });
   }
@@ -18951,8 +19044,25 @@ ${top3}`, action: null };
     }).join('');
   };
 
+  window.revokeSessionsByOpsId = function(opsId) {
+    var target = String(opsId || '').trim().toLowerCase();
+    if (!target) return;
+    loadCache();
+    var selfId = getOrCreateDeviceId();
+    Object.keys(dcSessions).forEach(function(id) {
+      var s = dcSessions[id];
+      if (!s || id === selfId) return;
+      if (String(s.opsId || '').trim().toLowerCase() === target && s.status !== 'revoked') {
+        s.status = 'revoked';
+        s.lastSeenMs = Date.now();
+        pushSessionRecord(id, s);
+      }
+    });
+    saveCache();
+  };
+
   loadCache();
-  if (!dcPollTimer) dcPollTimer = setInterval(checkSelfSessionCloud, 45000);
+  if (!dcPollTimer) dcPollTimer = setInterval(checkSelfSessionCloud, 90000);
   document.addEventListener('visibilitychange', function() {
     if (document.visibilityState === 'visible') checkSelfSessionCloud();
   });
