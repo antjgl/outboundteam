@@ -3913,6 +3913,10 @@
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Pengaturan Admin</span>
         </button>
+        <button type="button" class="nav-pill" id="navDevices" style="display:none;" onclick="openDeviceControlModal()">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span>Kontrol Perangkat</span>
+        </button>
       </nav>
 
       <button type="button" class="sb-logout" onclick="openLoginGate()">
@@ -5690,6 +5694,11 @@
     currentRole = String(role || 'OPERATOR').toUpperCase();
     const isGuest = currentRole === 'TAMU';
     const isPic = (currentRole === 'PIC' || currentRole === 'TEAM LEAD');
+    const isTeamLeadOnly = (currentRole === 'TEAM LEAD');
+    const _navDev = document.getElementById('navDevices');
+    const _mobNavDev = document.getElementById('mobNavDevices');
+    if (_navDev) _navDev.style.display = isTeamLeadOnly ? '' : 'none';
+    if (_mobNavDev) _mobNavDev.style.display = isTeamLeadOnly ? 'flex' : 'none';
     document.body.classList.toggle('role-guest', isGuest);
     document.body.classList.toggle('role-operator', !isGuest && !isPic);
     document.body.classList.toggle('role-pic', isPic);
@@ -5784,6 +5793,13 @@
       const grp = document.getElementById('loginPinGroup'); if (grp) grp.style.display = 'flex';
       if (!pin) { shakeLoginCard(); setTimeout(() => { const p = document.getElementById('loginPin'); if (p) p.focus(); }, 60); return showPillToast('Akun ini mewajibkan PIN keamanan', 'warn'); }
       if (!verifyMemberPin(pin, found)) { shakeLoginCard(); return showPillToast('OPS ID atau PIN tidak sesuai', 'err'); }
+    }
+    if (typeof window.checkAndRegisterDeviceSession === 'function') {
+      const _devRes = window.checkAndRegisterDeviceSession(found);
+      if (_devRes && _devRes.blocked) {
+        shakeLoginCard();
+        return showPillToast(_devRes.message || 'Akses perangkat dibatasi oleh Team Lead', 'err');
+      }
     }
     window._pinSetupPending = false; currentUserId = found.id;
     const now = new Date();
@@ -13109,6 +13125,7 @@
         <button type="button" class="btn btn-ghost" style="justify-content:flex-start; gap:10px;" data-view="peringkat" onclick="closeMobileMenu(); switchView('peringkat', 'Peringkat Tim')"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/></svg><span>Peringkat Tim</span></button>
         <button type="button" class="btn btn-ghost" style="justify-content:flex-start; gap:10px;" data-view="anggota" onclick="closeMobileMenu(); switchView('anggota', 'Anggota Tim')"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg><span>Anggota Tim</span></button>
         <button type="button" class="btn btn-ghost" style="justify-content:flex-start; gap:10px;" data-view="admin" onclick="closeMobileMenu(); switchView('admin', 'Pengaturan Admin')"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Pengaturan Admin</span></button>
+        <button type="button" class="btn btn-ghost" id="mobNavDevices" style="display:none; justify-content:flex-start; gap:10px;" onclick="closeMobileMenu(); openDeviceControlModal()"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span>Kontrol Perangkat</span></button>
         <button type="button" class="btn btn-danger" style="justify-content:flex-start; gap:10px; margin-top:6px; color:var(--danger); background:var(--danger-soft); border-color:var(--danger-border);" onclick="closeMobileMenu(); openLoginGate()"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Keluar</span></button>
       </div>
     </div>
@@ -18171,6 +18188,65 @@ ${top3}`, action: null };
       </div>
     </div>
   </div>
+  <!-- KONTROL PERANGKAT & SESI AKTIF (KHUSUS TEAM LEAD) -->
+  <div class="modal-backdrop" id="deviceControlModal" onclick="if(event.target===this) closeDeviceControlModal()">
+    <div class="modal-sheet" style="max-width:760px;">
+      <div class="modal-head">
+        <div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <strong style="font-size:15.5px;">Kontrol Perangkat & Sesi Aktif</strong>
+            <span class="badge b-on" style="font-size:10px;">Khusus Team Lead</span>
+          </div>
+          <div style="font-size:11.5px; color:var(--ink-muted); margin-top:2px;">Pantau jenis perangkat, model HP Android, status PWA, setujui perangkat PIC baru, dan cabut akses real-time.</div>
+        </div>
+        <button type="button" class="icon-btn" style="width:30px; height:30px;" onclick="closeDeviceControlModal()" aria-label="Tutup">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px;">
+          <div style="background:var(--surface); border:1px solid var(--border, rgba(15,23,42,0.08)); border-radius:12px; padding:10px 12px;">
+            <div style="font-size:10.5px; color:var(--ink-muted); font-weight:600;">Sesi Aktif</div>
+            <div id="dcKpiActive" style="font-size:20px; font-weight:750; margin-top:2px;">0</div>
+          </div>
+          <div style="background:var(--surface); border:1px solid var(--border, rgba(15,23,42,0.08)); border-radius:12px; padding:10px 12px;">
+            <div style="font-size:10.5px; color:var(--ink-muted); font-weight:600;">HP / Tablet</div>
+            <div id="dcKpiMobile" style="font-size:20px; font-weight:750; margin-top:2px;">0</div>
+          </div>
+          <div style="background:var(--surface); border:1px solid var(--border, rgba(15,23,42,0.08)); border-radius:12px; padding:10px 12px;">
+            <div style="font-size:10.5px; color:var(--ink-muted); font-weight:600;">Menunggu Izin PIC</div>
+            <div id="dcKpiPending" style="font-size:20px; font-weight:750; margin-top:2px; color:#b45309;">0</div>
+          </div>
+          <div style="background:var(--surface); border:1px solid var(--border, rgba(15,23,42,0.08)); border-radius:12px; padding:10px 12px;">
+            <div style="font-size:10.5px; color:var(--ink-muted); font-weight:600;">Dicabut</div>
+            <div id="dcKpiRevoked" style="font-size:20px; font-weight:750; margin-top:2px; color:var(--danger);">0</div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+          <div style="display:flex; gap:5px; flex-wrap:wrap;" id="dcFilterBar">
+            <button type="button" class="btn btn-sm btn-primary" data-dcf="all" onclick="setDeviceControlFilter('all', this)">Semua</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-dcf="active" onclick="setDeviceControlFilter('active', this)">Aktif</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-dcf="mobile" onclick="setDeviceControlFilter('mobile', this)">HP / Tablet</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-dcf="pending" onclick="setDeviceControlFilter('pending', this)">Menunggu Izin</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-dcf="revoked" onclick="setDeviceControlFilter('revoked', this)">Dicabut</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <input type="text" id="dcSearchInput" class="field" style="height:32px; font-size:12px; min-width:190px;" placeholder="Cari nama, model HP, OS…" oninput="renderDeviceControlList()">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="refreshDeviceSessionsFromCloud(true)">Segarkan</button>
+            <button type="button" class="btn btn-sm" style="color:var(--danger); border-color:rgba(215,0,21,0.22); background:var(--danger-soft, rgba(215,0,21,0.08));" onclick="revokeAllOtherDeviceSessions()">Cabut Lainnya</button>
+          </div>
+        </div>
+
+        <div id="dcSessionList" style="display:flex; flex-direction:column; gap:8px; max-height:380px; overflow-y:auto;"></div>
+      </div>
+      <div class="modal-foot">
+        <span style="font-size:11px; color:var(--ink-muted); margin-right:auto;">Tamu tidak dicatat • Tanpa menyimpan PIN atau token kredensial.</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeDeviceControlModal()">Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <!-- UNIVERSAL PIN CONFIRMATION MODAL (ALL DELETE ACTIONS) -->
   <div class="modal-backdrop" id="pinConfirmModal" style="z-index:10500 !important;" onclick="if(event.target===this) closePinConfirmModal()">
     <div class="modal-sheet" id="pinConfirmCard" style="max-width:380px;">
@@ -18511,5 +18587,376 @@ ${top3}`, action: null };
     } catch (e) {}
   })();
   </script>
+<script>
+(function() {
+  var DEV_ID_KEY = 'otb_device_id_v1';
+  var DEV_CACHE_KEY = 'otb_sessions_cache_v1';
+  var dcFilter = 'all';
+  var dcSessions = {};
+  var dcSelfModel = '';
+  var dcPollTimer = null;
+
+  var DC_ICONS = {
+    desktop: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 17v3.5"/></svg>',
+    phone: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><circle cx="12" cy="18" r="0.8" fill="currentColor"/></svg>',
+    tablet: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><circle cx="12" cy="18.2" r="0.8" fill="currentColor"/></svg>'
+  };
+
+  function getOrCreateDeviceId() {
+    try {
+      var id = localStorage.getItem(DEV_ID_KEY);
+      if (id && /^[a-zA-Z0-9_-]{8,40}$/.test(id)) return id;
+      id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(DEV_ID_KEY, id);
+      return id;
+    } catch (e) {
+      return 'dev_tmp_' + Date.now().toString(36);
+    }
+  }
+
+  function loadCache() {
+    try {
+      var raw = localStorage.getItem(DEV_CACHE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') dcSessions = parsed;
+      }
+    } catch (e) {}
+  }
+  function saveCache() {
+    try { localStorage.setItem(DEV_CACHE_KEY, JSON.stringify(dcSessions)); } catch (e) {}
+  }
+
+  function detectDeviceInfo() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    var isPwa = false;
+    try {
+      isPwa = Boolean((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true);
+    } catch (e) {}
+    var kind = 'desktop', os = 'Desktop OS', deviceLabel = 'PC / Laptop';
+    if (/iPad/i.test(ua)) { kind = 'tablet'; os = 'iPadOS'; deviceLabel = 'iPad'; }
+    else if (/iPhone/i.test(ua)) { kind = 'phone'; os = 'iOS'; deviceLabel = 'iPhone'; }
+    else if (/Android/i.test(ua)) {
+      kind = /Mobile/i.test(ua) ? 'phone' : 'tablet';
+      var mv = ua.match(/Android\s([\d.]+)/i);
+      os = 'Android' + (mv ? ' ' + mv[1] : '');
+      deviceLabel = kind === 'phone' ? 'HP Android' : 'Tablet Android';
+    } else if (/Windows/i.test(ua)) { os = 'Windows'; deviceLabel = 'PC Windows'; }
+    else if (/Mac OS X|Macintosh/i.test(ua)) { os = 'macOS'; deviceLabel = 'Mac'; }
+    else if (/Linux/i.test(ua)) { os = 'Linux'; deviceLabel = 'PC Linux'; }
+
+    var browser = 'Browser';
+    if (/Edg\//i.test(ua)) browser = 'Edge';
+    else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+    else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
+    else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+
+    var screenTxt = (window.screen && window.screen.width) ? (window.screen.width + '×' + window.screen.height) : '-';
+    return { kind: kind, os: os, deviceLabel: deviceLabel, browser: browser, model: dcSelfModel || '', screen: screenTxt, isPwa: isPwa };
+  }
+
+  try {
+    if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+      navigator.userAgentData.getHighEntropyValues(['model']).then(function(v) {
+        if (v && v.model) { dcSelfModel = String(v.model).trim(); }
+      }).catch(function() {});
+    }
+  } catch (e) {}
+
+  function fbSessionsUrl(subPath) {
+    if (typeof buildFirebaseEndpoint === 'function' && typeof getCloudCfg === 'function' && getCloudCfg().firebaseUrl) {
+      return buildFirebaseEndpoint('outbound_team_b_sessions' + (subPath ? '/' + subPath : ''));
+    }
+    return '';
+  }
+
+  function pushSessionRecord(devId, rec) {
+    var url = fbSessionsUrl(devId);
+    if (!url) return;
+    fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rec)
+    }).catch(function() {});
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function fmtAgo(ms) {
+    if (!ms) return '-';
+    var diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diff < 60) return 'Baru saja';
+    if (diff < 3600) return Math.floor(diff / 60) + ' mnt lalu';
+    if (diff < 86400) return Math.floor(diff / 3600) + ' jam lalu';
+    return Math.floor(diff / 86400) + ' hari lalu';
+  }
+
+  function buildRecord(member, status) {
+    var info = detectDeviceInfo();
+    return {
+      id: getOrCreateDeviceId(),
+      opsId: String(member.id || ''),
+      name: String(member.nama || ''),
+      role: String(member.role || 'OPERATOR').toUpperCase(),
+      kind: info.kind,
+      deviceLabel: info.deviceLabel,
+      os: info.os,
+      browser: info.browser,
+      model: info.model,
+      screen: info.screen,
+      isPwa: info.isPwa,
+      lastSeenMs: Date.now(),
+      status: status
+    };
+  }
+
+  window.checkAndRegisterDeviceSession = function(member) {
+    loadCache();
+    if (!member || !member.id) return { blocked: false };
+    var roleUp = String(member.role || 'OPERATOR').toUpperCase();
+    var selfId = getOrCreateDeviceId();
+    var existing = dcSessions[selfId];
+
+    if (existing && existing.status === 'revoked' && roleUp !== 'TEAM LEAD') {
+      return { blocked: true, message: 'Akses perangkat ini telah dicabut oleh Team Lead.' };
+    }
+    if (roleUp === 'TEAM LEAD') {
+      var tlRec = buildRecord(member, 'active');
+      dcSessions[selfId] = tlRec;
+      saveCache();
+      pushSessionRecord(selfId, tlRec);
+      return { blocked: false };
+    }
+    if (roleUp === 'PIC') {
+      if (existing && existing.status === 'active' && String(existing.opsId || '').toLowerCase() === String(member.id || '').toLowerCase()) {
+        var picRec = buildRecord(member, 'active');
+        dcSessions[selfId] = picRec;
+        saveCache();
+        pushSessionRecord(selfId, picRec);
+        return { blocked: false };
+      }
+      var pendRec = buildRecord(member, 'pending');
+      dcSessions[selfId] = pendRec;
+      saveCache();
+      pushSessionRecord(selfId, pendRec);
+      return { blocked: true, message: 'Perangkat PIC baru menunggu izin dari Team Lead.' };
+    }
+    var opRec = buildRecord(member, 'active');
+    dcSessions[selfId] = opRec;
+    saveCache();
+    pushSessionRecord(selfId, opRec);
+    return { blocked: false };
+  };
+
+  async function checkSelfSessionCloud() {
+    if (typeof currentRole === 'undefined' || currentRole === 'TAMU') return;
+    if (typeof currentUserId === 'undefined' || !currentUserId || currentUserId === 'TAMU' || currentUserId === 'SETUP_AWAL') return;
+    var url = fbSessionsUrl(getOrCreateDeviceId());
+    if (!url) return;
+    try {
+      var r = await fetch(url);
+      if (!r.ok) return;
+      var data = await r.json();
+      if (data && data.status === 'revoked' && currentRole !== 'TEAM LEAD') {
+        dcSessions[getOrCreateDeviceId()] = data;
+        saveCache();
+        if (typeof openLoginGate === 'function') openLoginGate();
+        if (typeof showPillToast === 'function') showPillToast('Akses perangkat ini telah dicabut oleh Team Lead.', 'err');
+      }
+    } catch (e) {}
+  }
+
+  window.refreshDeviceSessionsFromCloud = async function(showToast) {
+    loadCache();
+    var url = fbSessionsUrl('');
+    if (!url) {
+      renderDeviceControlList();
+      return;
+    }
+    try {
+      var r = await fetch(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var data = await r.json();
+      if (data && typeof data === 'object') {
+        dcSessions = data;
+        saveCache();
+      }
+      renderDeviceControlList();
+      if (showToast && typeof showPillToast === 'function') showPillToast('Daftar perangkat diperbarui', 'ok');
+    } catch (e) {
+      renderDeviceControlList();
+      if (showToast && typeof showPillToast === 'function') showPillToast('Gagal memuat sesi cloud (offline)', 'warn');
+    }
+  };
+
+  window.openDeviceControlModal = function() {
+    if (currentRole !== 'TEAM LEAD') return showPillToast('Fitur Kontrol Perangkat khusus Team Lead', 'warn');
+    loadCache();
+    var m = document.getElementById('deviceControlModal');
+    if (m) m.classList.add('open');
+    renderDeviceControlList();
+    window.refreshDeviceSessionsFromCloud(false);
+  };
+
+  window.closeDeviceControlModal = function() {
+    var m = document.getElementById('deviceControlModal');
+    if (m) m.classList.remove('open');
+  };
+
+  window.setDeviceControlFilter = function(f, btn) {
+    dcFilter = f;
+    var bar = document.getElementById('dcFilterBar');
+    if (bar) {
+      Array.from(bar.querySelectorAll('button')).forEach(function(b) {
+        b.className = (b === btn) ? 'btn btn-sm btn-primary' : 'btn btn-ghost btn-sm';
+      });
+    }
+    renderDeviceControlList();
+  };
+
+  function mutateSessionStatus(devId, newStatus, labelOk) {
+    if (currentRole !== 'TEAM LEAD') return showPillToast('Khusus Team Lead', 'warn');
+    var s = dcSessions[devId];
+    if (!s) return;
+    if (devId === getOrCreateDeviceId() && newStatus === 'revoked') {
+      return showPillToast('Tidak dapat mencabut perangkat yang sedang aktif dipakai', 'warn');
+    }
+    s.status = newStatus;
+    s.lastSeenMs = Date.now();
+    dcSessions[devId] = s;
+    saveCache();
+    pushSessionRecord(devId, s);
+    renderDeviceControlList();
+    if (typeof showPillToast === 'function') showPillToast(labelOk, 'ok');
+  }
+
+  window.approveDeviceSession = function(devId) {
+    if (currentRole !== 'TEAM LEAD') return showPillToast('Khusus Team Lead', 'warn');
+    var s = dcSessions[devId];
+    if (!s) return;
+    requestPinConfirm('Setujui Perangkat PIC', 'Izinkan ' + (s.name || s.opsId) + ' login dari ' + (s.deviceLabel || 'perangkat ini') + '?', function() {
+      mutateSessionStatus(devId, 'active', 'Perangkat disetujui');
+    });
+  };
+  window.revokeDeviceSession = function(devId) {
+    if (currentRole !== 'TEAM LEAD') return showPillToast('Khusus Team Lead', 'warn');
+    var s = dcSessions[devId];
+    if (!s) return;
+    if (devId === getOrCreateDeviceId()) return showPillToast('Tidak dapat mencabut perangkat sendiri', 'warn');
+    requestPinConfirm('Cabut Akses Perangkat', (s.deviceLabel || 'Perangkat') + ' milik ' + (s.name || s.opsId) + ' akan logout otomatis.', function() {
+      mutateSessionStatus(devId, 'revoked', 'Akses perangkat dicabut');
+    });
+  };
+  window.restoreDeviceSession = function(devId) {
+    if (currentRole !== 'TEAM LEAD') return showPillToast('Khusus Team Lead', 'warn');
+    var s = dcSessions[devId];
+    if (!s) return;
+    requestPinConfirm('Pulihkan Akses', 'Izinkan kembali ' + (s.deviceLabel || 'perangkat') + ' milik ' + (s.name || s.opsId) + '?', function() {
+      mutateSessionStatus(devId, 'active', 'Akses perangkat dipulihkan');
+    });
+  };
+  window.revokeAllOtherDeviceSessions = function() {
+    if (currentRole !== 'TEAM LEAD') return showPillToast('Khusus Team Lead', 'warn');
+    var selfId = getOrCreateDeviceId();
+    requestPinConfirm('Cabut Semua Perangkat Lain', 'Seluruh perangkat lain akan logout otomatis dan wajib login ulang.', function() {
+      var cnt = 0;
+      Object.keys(dcSessions).forEach(function(id) {
+        if (id !== selfId && dcSessions[id] && dcSessions[id].status !== 'revoked') {
+          dcSessions[id].status = 'revoked';
+          dcSessions[id].lastSeenMs = Date.now();
+          pushSessionRecord(id, dcSessions[id]);
+          cnt++;
+        }
+      });
+      saveCache();
+      renderDeviceControlList();
+      if (typeof showPillToast === 'function') showPillToast(cnt + ' perangkat lain dicabut aksesnya', 'ok');
+    });
+  };
+
+  window.renderDeviceControlList = function() {
+    var listEl = document.getElementById('dcSessionList');
+    if (!listEl) return;
+    var selfId = getOrCreateDeviceId();
+    var all = Object.keys(dcSessions).map(function(k) { return dcSessions[k]; }).filter(Boolean);
+    all.sort(function(a, b) {
+      if (a.id === selfId) return -1;
+      if (b.id === selfId) return 1;
+      return (b.lastSeenMs || 0) - (a.lastSeenMs || 0);
+    });
+
+    var setK = function(id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
+    setK('dcKpiActive', all.filter(function(s) { return s.status === 'active'; }).length);
+    setK('dcKpiMobile', all.filter(function(s) { return s.kind && s.kind !== 'desktop'; }).length);
+    setK('dcKpiPending', all.filter(function(s) { return s.status === 'pending'; }).length);
+    setK('dcKpiRevoked', all.filter(function(s) { return s.status === 'revoked'; }).length);
+
+    var q = (document.getElementById('dcSearchInput')?.value || '').trim().toLowerCase();
+    var filtered = all.filter(function(s) {
+      if (dcFilter === 'mobile' && s.kind === 'desktop') return false;
+      if (dcFilter !== 'all' && dcFilter !== 'mobile' && s.status !== dcFilter) return false;
+      if (!q) return true;
+      var hay = [s.name, s.opsId, s.role, s.deviceLabel, s.os, s.browser, s.model, s.isPwa ? 'pwa' : ''].join(' ');
+      return (typeof matchesMultiSearch === 'function') ? matchesMultiSearch(hay, q) : hay.toLowerCase().includes(q);
+    });
+
+    if (!filtered.length) {
+      listEl.innerHTML = '<div style="padding:24px; text-align:center; color:var(--ink-muted); font-size:12.5px;">Tidak ada perangkat yang cocok.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(function(s) {
+      var isSelf = s.id === selfId;
+      var roleBadge = s.role === 'TEAM LEAD' ? 'b-accent' : 'b-off';
+      var stBadge = s.status === 'active'
+        ? '<span class="badge b-on" style="font-size:10px;">Aktif</span>'
+        : s.status === 'pending'
+          ? '<span class="badge" style="font-size:10px; background:rgba(180,83,9,0.12); color:#b45309;">Menunggu Izin</span>'
+          : '<span class="badge" style="font-size:10px; background:var(--danger-soft, rgba(215,0,21,0.1)); color:var(--danger);">Dicabut</span>';
+      var icon = DC_ICONS[s.kind] || DC_ICONS.desktop;
+      var pills = [
+        '<span class="badge b-off" style="font-size:10px;">' + escHtml(s.deviceLabel || 'Perangkat') + '</span>',
+        s.model ? '<span class="badge b-accent" style="font-size:10px;">' + escHtml(s.model) + '</span>' : '',
+        '<span class="badge b-off" style="font-size:10px;">' + escHtml((s.os || '-') + ' • ' + (s.browser || '-')) + '</span>',
+        s.screen ? '<span class="badge b-off" style="font-size:10px;">' + escHtml(s.screen) + '</span>' : '',
+        s.isPwa ? '<span class="badge b-on" style="font-size:10px;">PWA Terpasang</span>' : ''
+      ].filter(Boolean).join(' ');
+
+      var acts = '';
+      if (isSelf) {
+        acts = '<span class="badge b-accent" style="font-size:10.5px;">Perangkat Ini</span>';
+      } else if (s.status === 'pending') {
+        acts = '<button type="button" class="btn btn-ok btn-sm" onclick="approveDeviceSession(\'' + escHtml(s.id) + '\')">Setujui</button>'
+             + '<button type="button" class="btn btn-sm" style="color:var(--danger);" onclick="revokeDeviceSession(\'' + escHtml(s.id) + '\')">Tolak</button>';
+      } else if (s.status === 'active') {
+        acts = '<button type="button" class="btn btn-sm" style="color:var(--danger); border-color:rgba(215,0,21,0.22);" onclick="revokeDeviceSession(\'' + escHtml(s.id) + '\')">Cabut Akses</button>';
+      } else {
+        acts = '<button type="button" class="btn btn-ghost btn-sm" onclick="restoreDeviceSession(\'' + escHtml(s.id) + '\')">Pulihkan</button>';
+      }
+
+      return '<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:11px 12px; border:1px solid var(--border, rgba(15,23,42,0.08)); border-radius:12px; background:var(--surface);">'
+        + '<div style="display:flex; align-items:flex-start; gap:10px; min-width:230px; flex:1;">'
+        + '<div style="width:36px; height:36px; border-radius:10px; border:1px solid var(--border, rgba(15,23,42,0.08)); display:grid; place-items:center; flex-shrink:0; background:var(--glass-solid, var(--surface)); color:var(--ink);">' + icon + '</div>'
+        + '<div>'
+        + '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:13px; font-weight:700;">' + escHtml(s.name || s.opsId) + ' <span class="badge ' + roleBadge + '" style="font-size:10px;">' + escHtml(s.role) + '</span> ' + stBadge + '</div>'
+        + '<div style="font-size:11px; color:var(--ink-muted); margin-top:1px;">' + escHtml(s.opsId) + ' • ' + escHtml(fmtAgo(s.lastSeenMs)) + '</div>'
+        + '<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:5px;">' + pills + '</div>'
+        + '</div></div>'
+        + '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' + acts + '</div>'
+        + '</div>';
+    }).join('');
+  };
+
+  loadCache();
+  if (!dcPollTimer) dcPollTimer = setInterval(checkSelfSessionCloud, 45000);
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') checkSelfSessionCloud();
+  });
+})();
+</script>
 </body>
 </html>
