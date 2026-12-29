@@ -5782,7 +5782,7 @@
     el.style.display = 'block';
     el.innerHTML = `<div class="broadcast-preview bp-${esc(adminConfig.bcType || 'info')}" style="justify-content:space-between; align-items:center;"><span>${esc(adminConfig.bcText)}</span><span class="badge b-off" style="font-size:10px; flex-shrink:0;">${lbl}</span></div>`;
   }
-  function doLogin() {
+  async function doLogin() {
     if (_loginAnimating) return;
     const ops = (document.getElementById('loginOpsId').value || '').trim();
     const pin = (document.getElementById('loginPin').value || '').trim();
@@ -5795,7 +5795,7 @@
       if (!verifyMemberPin(pin, found)) { shakeLoginCard(); return showPillToast('OPS ID atau PIN tidak sesuai', 'err'); }
     }
     if (typeof window.checkAndRegisterDeviceSession === 'function') {
-      const _devRes = window.checkAndRegisterDeviceSession(found);
+      const _devRes = await window.checkAndRegisterDeviceSession(found);
       if (_devRes && _devRes.blocked) {
         shakeLoginCard();
         return showPillToast(_devRes.message || 'Akses perangkat dibatasi oleh Team Lead', 'err');
@@ -18912,12 +18912,12 @@ ${top3}`, action: null };
 
   function pushSessionRecord(devId, rec) {
     var url = fbSessionsUrl(devId);
-    if (!url) return;
-    fetch(url, {
+    if (!url) return Promise.resolve(false);
+    return fetch(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(rec)
-    }).catch(function() {});
+    }).then(function(r) { return !!(r && r.ok); }).catch(function() { return false; });
   }
 
   function escHtml(s) {
@@ -18954,12 +18954,36 @@ ${top3}`, action: null };
     };
   }
 
-  window.checkAndRegisterDeviceSession = function(member) {
+  window.checkAndRegisterDeviceSession = async function(member) {
     loadCache();
     if (!member || !member.id) return { blocked: false };
     var roleUp = String(member.role || 'OPERATOR').toUpperCase();
+    var memberOpsLow = String(member.id || '').trim().toLowerCase();
     var selfId = getOrCreateDeviceId();
-    var existing = dcSessions[selfId];
+    var existing = dcSessions[selfId] || null;
+    var remoteUrl = fbSessionsUrl(selfId);
+    var fetchedRemote = false;
+
+    // ALWAYS read latest status from Firebase first so Team Lead approval/revocation takes effect immediately!
+    if (remoteUrl) {
+      try {
+        var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function() { ctrl.abort(); }, 4000) : null;
+        var r = await fetch(remoteUrl, ctrl ? { signal: ctrl.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (r && r.ok) {
+          fetchedRemote = true;
+          var remoteData = await r.json();
+          if (remoteData && typeof remoteData === 'object') {
+            existing = remoteData;
+            dcSessions[selfId] = remoteData;
+            saveCache();
+          } else {
+            existing = null;
+          }
+        }
+      } catch (e) {}
+    }
 
     if (existing && existing.status === 'revoked' && roleUp !== 'TEAM LEAD') {
       return { blocked: true, message: 'Akses perangkat ini telah dicabut oleh Team Lead.' };
@@ -18972,17 +18996,37 @@ ${top3}`, action: null };
       return { blocked: false };
     }
     if (roleUp === 'PIC') {
-      if (existing && existing.status === 'active' && String(existing.opsId || '').toLowerCase() === String(member.id || '').toLowerCase()) {
+      var sameOps = existing && String(existing.opsId || '').trim().toLowerCase() === memberOpsLow;
+      if (existing && existing.status === 'active' && sameOps) {
         var picRec = buildRecord(member, 'active');
         dcSessions[selfId] = picRec;
         saveCache();
         pushSessionRecord(selfId, picRec);
         return { blocked: false };
       }
+      // If offline (could not verify cloud) and no revocation, allow fallback only when previously active locally
+      if (!fetchedRemote && existing && existing.status === 'active' && sameOps) {
+        return { blocked: false };
+      }
       var pendRec = buildRecord(member, 'pending');
       dcSessions[selfId] = pendRec;
       saveCache();
-      pushSessionRecord(selfId, pendRec);
+      if (existing && existing.status === 'pending' && sameOps) {
+        // Keep existing pending record fresh without resetting fields unnecessarily
+        patchSessionFields(selfId, {
+          deviceLabel: pendRec.deviceLabel,
+          kind: pendRec.kind,
+          os: pendRec.os,
+          browser: pendRec.browser,
+          model: pendRec.model,
+          screen: pendRec.screen,
+          isPwa: pendRec.isPwa,
+          lastSeenMs: pendRec.lastSeenMs,
+          status: 'pending'
+        });
+      } else {
+        pushSessionRecord(selfId, pendRec);
+      }
       return { blocked: true, message: 'Perangkat PIC baru menunggu izin dari Team Lead.' };
     }
     var opRec = buildRecord(member, 'active');
@@ -19067,13 +19111,23 @@ ${top3}`, action: null };
     if (devId === getOrCreateDeviceId() && newStatus === 'revoked') {
       return showPillToast('Tidak dapat mencabut perangkat yang sedang aktif dipakai', 'warn');
     }
+    var prevStatus = s.status;
     s.status = newStatus;
     s.lastSeenMs = Date.now();
     dcSessions[devId] = s;
     saveCache();
-    pushSessionRecord(devId, s);
     renderDeviceControlList();
-    if (typeof showPillToast === 'function') showPillToast(labelOk, 'ok');
+    pushSessionRecord(devId, s).then(function(ok) {
+      if (ok) {
+        if (typeof showPillToast === 'function') showPillToast(labelOk, 'ok');
+      } else {
+        s.status = prevStatus;
+        dcSessions[devId] = s;
+        saveCache();
+        renderDeviceControlList();
+        if (typeof showPillToast === 'function') showPillToast('Gagal menyimpan status ke Firebase. Periksa koneksi & Rules.', 'err');
+      }
+    });
   }
 
   window.approveDeviceSession = function(devId) {
@@ -19193,21 +19247,41 @@ ${top3}`, action: null };
     }).join('');
   };
 
-  window.revokeSessionsByOpsId = function(opsId) {
+  window.revokeSessionsByOpsId = async function(opsId) {
     var target = String(opsId || '').trim().toLowerCase();
     if (!target) return;
     loadCache();
+    var listUrl = fbSessionsUrl('');
+    if (listUrl) {
+      try {
+        var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function() { ctrl.abort(); }, 4000) : null;
+        var r = await fetch(listUrl, ctrl ? { signal: ctrl.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (r && r.ok) {
+          var remoteAll = await r.json();
+          if (remoteAll && typeof remoteAll === 'object') {
+            dcSessions = remoteAll;
+          }
+        }
+      } catch (e) {}
+    }
     var selfId = getOrCreateDeviceId();
+    var nowMs = Date.now();
     Object.keys(dcSessions).forEach(function(id) {
       var s = dcSessions[id];
       if (!s || id === selfId) return;
       if (String(s.opsId || '').trim().toLowerCase() === target && s.status !== 'revoked') {
         s.status = 'revoked';
-        s.lastSeenMs = Date.now();
-        pushSessionRecord(id, s);
+        s.lastSeenMs = nowMs;
+        patchSessionFields(id, { status: 'revoked', lastSeenMs: nowMs });
       }
     });
     saveCache();
+    var modalEl = document.getElementById('deviceControlModal');
+    if (modalEl && modalEl.classList.contains('open') && typeof window.renderDeviceControlList === 'function') {
+      window.renderDeviceControlList();
+    }
   };
 
   loadCache();
