@@ -18687,6 +18687,7 @@ ${top3}`, action: null };
   var dcFilter = 'all';
   var dcSessions = {};
   var dcSelfModel = '';
+  var dcSelfHints = null;
   var dcPollTimer = null;
 
   var DC_ICONS = {
@@ -18720,38 +18721,169 @@ ${top3}`, action: null };
     try { localStorage.setItem(DEV_CACHE_KEY, JSON.stringify(dcSessions)); } catch (e) {}
   }
 
+  function fmtCleanVer(ver, maxParts) {
+    if (!ver) return '';
+    var parts = String(ver).trim().split('.').slice(0, maxParts || 3);
+    while (parts.length > 1 && Number(parts[parts.length - 1]) === 0) parts.pop();
+    return parts.join('.');
+  }
+
+  function detectBrowserFromHintsOrUa(ua, hints) {
+    var list = (hints && Array.isArray(hints.fullVersionList)) ? hints.fullVersionList : [];
+    var pick = null;
+    for (var i = 0; i < list.length; i++) {
+      var b = String(list[i].brand || '');
+      if (!b || /not.?a.?brand/i.test(b) || /^chromium$/i.test(b)) continue;
+      pick = list[i];
+      break;
+    }
+    if (!pick && list.length) {
+      for (var j = 0; j < list.length; j++) {
+        if (/^chromium$/i.test(String(list[j].brand || ''))) { pick = list[j]; break; }
+      }
+    }
+    if (pick && pick.brand) {
+      var name = String(pick.brand)
+        .replace(/^Google\s+Chrome$/i, 'Chrome')
+        .replace(/^Microsoft\s+Edge$/i, 'Edge')
+        .replace(/^Samsung\s+Internet$/i, 'Samsung Internet');
+      var maj = String(pick.version || '').split('.')[0];
+      return name + (maj ? ' ' + maj : '');
+    }
+    var m;
+    if ((m = ua.match(/SamsungBrowser\/(\d+)/i))) return 'Samsung Internet ' + m[1];
+    if ((m = ua.match(/OPR\/(\d+)/i))) return 'Opera ' + m[1];
+    if ((m = ua.match(/EdgA?\/(\d+)/i))) return 'Edge ' + m[1];
+    if ((m = ua.match(/CriOS\/(\d+)/i))) return 'Chrome ' + m[1];
+    if ((m = ua.match(/FxiOS\/(\d+)/i))) return 'Firefox ' + m[1];
+    if ((m = ua.match(/Firefox\/(\d+)/i))) return 'Firefox ' + m[1];
+    if ((m = ua.match(/Chrome\/(\d+)/i))) return 'Chrome ' + m[1];
+    if ((m = ua.match(/Version\/(\d+(?:\.\d+)?).*Safari\//i))) return 'Safari ' + m[1];
+    if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) return 'Safari';
+    return 'Browser';
+  }
+
   function detectDeviceInfo() {
     var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    var hints = dcSelfHints;
     var isPwa = false;
     try {
       isPwa = Boolean((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true);
     } catch (e) {}
+
+    var touchPts = (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints)) || 0;
+    var isIpadMac = /Macintosh/i.test(ua) && touchPts > 1;
+    var chromeMajMatch = ua.match(/Chrome\/(\d+)/i);
+    var chromeMaj = chromeMajMatch ? Number(chromeMajMatch[1]) : 0;
+    var hintPlat = String((hints && hints.platform) || (typeof navigator !== 'undefined' && navigator.userAgentData && navigator.userAgentData.platform) || '');
+    var hintPlatVer = String((hints && hints.platformVersion) || '');
+    var hintMobile = (hints && typeof hints.mobile === 'boolean') ? hints.mobile
+      : ((typeof navigator !== 'undefined' && navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') ? navigator.userAgentData.mobile : null);
+
     var kind = 'desktop', os = 'Desktop OS', deviceLabel = 'PC / Laptop';
-    if (/iPad/i.test(ua)) { kind = 'tablet'; os = 'iPadOS'; deviceLabel = 'iPad'; }
-    else if (/iPhone/i.test(ua)) { kind = 'phone'; os = 'iOS'; deviceLabel = 'iPhone'; }
-    else if (/Android/i.test(ua)) {
-      kind = /Mobile/i.test(ua) ? 'phone' : 'tablet';
-      var mv = ua.match(/Android\s([\d.]+)/i);
-      os = 'Android' + (mv ? ' ' + mv[1] : '');
+    if (/iPad/i.test(ua) || isIpadMac) {
+      kind = 'tablet';
+      var ipv = ua.match(/(?:OS|CPU OS)\s([\d_]+)/i);
+      os = 'iPadOS' + (ipv ? ' ' + ipv[1].replace(/_/g, '.').split('.').slice(0, 2).join('.') : '');
+      deviceLabel = 'iPad';
+    } else if (/iPhone/i.test(ua)) {
+      kind = 'phone';
+      var iv = ua.match(/iPhone OS\s([\d_]+)/i);
+      os = 'iOS' + (iv ? ' ' + iv[1].replace(/_/g, '.').split('.').slice(0, 2).join('.') : '');
+      deviceLabel = 'iPhone';
+    } else if (/Android/i.test(ua) || /^Android$/i.test(hintPlat)) {
+      kind = (hintMobile === true || /Mobile/i.test(ua)) ? 'phone' : 'tablet';
+      var realAndroidVer = hintPlatVer ? fmtCleanVer(hintPlatVer, 2) : '';
+      if (realAndroidVer) {
+        os = 'Android ' + realAndroidVer;
+      } else {
+        var mv = ua.match(/Android\s([\d.]+)/i);
+        var isReducedUa = /Android\s10;\s*K\b/i.test(ua) || (mv && mv[1] === '10' && chromeMaj >= 110);
+        os = (mv && !isReducedUa) ? ('Android ' + mv[1]) : 'Android';
+      }
       deviceLabel = kind === 'phone' ? 'HP Android' : 'Tablet Android';
-    } else if (/Windows/i.test(ua)) { os = 'Windows'; deviceLabel = 'PC Windows'; }
-    else if (/Mac OS X|Macintosh/i.test(ua)) { os = 'macOS'; deviceLabel = 'Mac'; }
-    else if (/Linux/i.test(ua)) { os = 'Linux'; deviceLabel = 'PC Linux'; }
+    } else if (/Windows/i.test(ua) || /^Windows$/i.test(hintPlat)) {
+      if (hintPlatVer) {
+        var winMaj = Number(hintPlatVer.split('.')[0]);
+        os = winMaj >= 13 ? 'Windows 11' : (winMaj > 0 ? 'Windows 10' : 'Windows');
+      } else {
+        os = 'Windows';
+      }
+      deviceLabel = 'PC Windows';
+    } else if (/CrOS/i.test(ua) || /Chrome\s*OS/i.test(hintPlat)) {
+      os = 'ChromeOS';
+      deviceLabel = 'Chromebook';
+    } else if (/Mac OS X|Macintosh/i.test(ua) || /^macOS$/i.test(hintPlat)) {
+      var macVer = hintPlatVer ? fmtCleanVer(hintPlatVer, 2) : '';
+      if (!macVer) {
+        var mm = ua.match(/Mac OS X\s([\d_]+)/i);
+        macVer = mm ? mm[1].replace(/_/g, '.').split('.').slice(0, 2).join('.') : '';
+      }
+      os = 'macOS' + (macVer ? ' ' + macVer : '');
+      deviceLabel = 'Mac';
+    } else if (/Linux/i.test(ua)) {
+      os = 'Linux';
+      deviceLabel = 'PC Linux';
+    }
 
-    var browser = 'Browser';
-    if (/Edg\//i.test(ua)) browser = 'Edge';
-    else if (/Chrome\//i.test(ua)) browser = 'Chrome';
-    else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
-    else if (/Firefox\//i.test(ua)) browser = 'Firefox';
-
+    var rawModel = String((hints && hints.model) || dcSelfModel || '').trim();
+    if (rawModel === 'K') rawModel = '';
+    var browser = detectBrowserFromHintsOrUa(ua, hints);
     var screenTxt = (window.screen && window.screen.width) ? (window.screen.width + '×' + window.screen.height) : '-';
-    return { kind: kind, os: os, deviceLabel: deviceLabel, browser: browser, model: dcSelfModel || '', screen: screenTxt, isPwa: isPwa };
+    return { kind: kind, os: os, deviceLabel: deviceLabel, browser: browser, model: rawModel, screen: screenTxt, isPwa: isPwa };
+  }
+
+  function patchSessionFields(devId, fields) {
+    var url = fbSessionsUrl(devId);
+    if (!url || !fields) return;
+    fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fields)
+    }).catch(function() {});
+  }
+
+  function syncSelfDeviceMetaIfChanged(serverRec) {
+    if (typeof currentRole === 'undefined' || currentRole === 'TAMU') return;
+    if (typeof currentUserId === 'undefined' || !currentUserId || currentUserId === 'TAMU' || currentUserId === 'SETUP_AWAL') return;
+    var selfId = getOrCreateDeviceId();
+    var ref = serverRec || dcSessions[selfId];
+    if (!ref || typeof ref !== 'object') return;
+    var info = detectDeviceInfo();
+    var patch = {};
+    var keys = ['kind', 'deviceLabel', 'os', 'browser', 'model', 'screen', 'isPwa'];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (ref[k] !== info[k]) {
+        // Never overwrite a known model/version with a blank fallback
+        if (k === 'model' && !info[k] && ref[k]) continue;
+        if (k === 'os' && info[k] === 'Android' && /^Android\s\d/.test(String(ref[k] || '')) && ref[k] !== 'Android 10') continue;
+        patch[k] = info[k];
+      }
+    }
+    if (Object.keys(patch).length === 0) return;
+    patch.lastSeenMs = Date.now();
+    dcSessions[selfId] = Object.assign({}, ref, patch);
+    saveCache();
+    patchSessionFields(selfId, patch);
+    var modalEl = document.getElementById('deviceControlModal');
+    if (modalEl && modalEl.classList.contains('open') && typeof window.renderDeviceControlList === 'function') {
+      window.renderDeviceControlList();
+    }
   }
 
   try {
     if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
-      navigator.userAgentData.getHighEntropyValues(['model']).then(function(v) {
-        if (v && v.model) { dcSelfModel = String(v.model).trim(); }
+      navigator.userAgentData.getHighEntropyValues([
+        'model', 'platform', 'platformVersion', 'mobile', 'fullVersionList', 'uaFullVersion'
+      ]).then(function(v) {
+        if (v && typeof v === 'object') {
+          dcSelfHints = v;
+          if (v.model && String(v.model).trim() !== 'K') {
+            dcSelfModel = String(v.model).trim();
+          }
+          syncSelfDeviceMetaIfChanged();
+        }
       }).catch(function() {});
     }
   } catch (e) {}
@@ -18859,6 +18991,8 @@ ${top3}`, action: null };
         saveCache();
         if (typeof openLoginGate === 'function') openLoginGate();
         if (typeof showPillToast === 'function') showPillToast('Akses perangkat ini telah dicabut oleh Team Lead.', 'err');
+      } else if (data && typeof data === 'object') {
+        syncSelfDeviceMetaIfChanged(data);
       }
     } catch (e) {}
   }
